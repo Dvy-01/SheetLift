@@ -1,0 +1,11 @@
+SheetLift by DavyLabs
+Screenshot to Excel, right in your browser
+
+1. Extract the ZIP. Open SheetLift.html with a recent desktop Chrome browser.
+2. Click Try sample. The same sample is included as Orders.png.
+3. Check the 100 cells. For your own screenshot, crop to one straight table with solid dark grid lines, a light background, English text and a header row. Include the outside borders. Drop a PNG, JPEG or WebP on the box.
+4. Click any cell to correct it. Compare with original shows the input. Check every important value even when there is no orange warning.
+5. For an optional total, make sure the last two columns contain plain numbers, using a period for decimals. Click Add total. In the sample, change 12 to 20 in the first Hoodie row. The total changes from 540 to 900.
+6. Click Export .xlsx. The optional total column contains formulas. Export before loading another image or closing the tab.
+
+This is a local tool. No account or internet connection is needed. The first read may take a moment. OCR can miss or misread cells. Avoid handwriting, merged cells, rotated photos and tables without borders. Keep the original to check your results.

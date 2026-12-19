@@ -1,0 +1,13 @@
+{
+  "name": "sheetlift",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "python3 build.py"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
+    "exceljs": "^4.4.0",
+    "tesseract.js": "^7.0.0"
+  }
+}

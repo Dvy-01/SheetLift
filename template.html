@@ -1,0 +1,81 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>SheetLift · DavyLabs</title>
+<style>
+@font-face{font-family:Inter;src:url(data:font/woff2;base64,@@font@@)}*{box-sizing:border-box}body{background:#0c0d0f;color:#f4f5f6;font:16px Inter,sans-serif;max-width:1050px;margin:auto;padding:4vw 5vw}header,section{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}header img{width:138px}header span,small{font:13px monospace;letter-spacing:1px;color:#c6c8cc}h1{font-size:clamp(39px,7vw,84px);letter-spacing:-.07em;margin:48px 0 12px;line-height:1}b{color:#ff6826}p{color:#bbbfc7;line-height:1.5}button{background:#ff6326;color:#101114;border:0;border-radius:12px;padding:15px 21px;font:650 16px Inter;cursor:pointer;letter-spacing:-.5px}button:disabled{opacity:.45;cursor:default}button+button{background:#34363a;color:white}#drop{margin:30px 0 12px;padding:45px 12px;text-align:center;border:1px dashed #696c73;border-radius:24px;background:radial-gradient(ellipse at 90% 180%,#5a2b19,transparent 58%),#17181c}h2{margin:0 0 20px;letter-spacing:-1px}#msg{color:#fefefe;min-height:27px}#pane{overflow:auto;max-height:475px;border-radius:15px;margin:12px 0 22px}table{background:#fafafa;color:#131416;width:100%;border-collapse:collapse}td{padding:0;border-bottom:1px solid #d3d5da;border-right:1px solid #d3d5da}tr:first-child{background:#dddfe4;font-weight:700;position:sticky;top:0}input{width:100%;min-width:86px;padding:10px 12px;background:none;border:0;font:inherit;color:inherit}input:focus{outline:3px solid #ff6326;outline-offset:-3px}input.warn{background:#ffe3c6}input[readonly]{font-weight:660;color:#ae3700}#orig{max-width:100%}summary{cursor:pointer;margin-top:25px}footer{border-top:1px solid #323337;margin-top:35px;padding:18px 0;font-size:13px;color:#9b9fa7}
+</style>
+<header><img src="data:image/svg+xml;base64,@@logo@@" alt=DavyLabs><span>LOCAL OCR &nbsp; / &nbsp; 01</span></header>
+<h1>SheetLift<b>.</b></h1><p>Turn a screenshot into an editable Excel file. Use a clear English table with continuous grid lines and a header row.</p>
+<div id=drop><h2>Drop a screenshot here</h2><input id=file type=file accept="image/png,image/jpeg,image/webp" hidden><button id=choose>Choose image</button> <button id=example>Try sample</button></div>
+<p id=msg role=status></p>
+<main hidden id=result><section><small id=count></small><div><button id=calc>Add total</button> <button id=save>Export .xlsx</button></div></section><p id=tip></p><div id=pane></div><details><summary>Compare with original</summary><img id=orig alt="Source table"></details></main>
+<footer>Runs offline on your computer. No sign-in or upload. Review every number before using it. Orange cells need extra attention.@@credits@@</footer>
+<script>@@ocr@@</script><script>@@xlsx@@</script>
+<script>
+const el=id=>document.getElementById(id),bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
+const workerURL=URL.createObjectURL(new Blob(["self.fetch=async path=>{if(!String(path).endsWith('/eng.traineddata.gz'))throw Error('Local files only');return new Response(Uint8Array.from(atob('@@lang@@'),c=>c.charCodeAt(0)))};\n",bytes('@@worker@@')],{type:'text/javascript'}))
+let worker,rows=[],total=false,busy=false,score=[]
+const val=v=>/^-?(0|[1-9]\d{0,13})(\.\d+)?$/.test(v)?Number(v):v
+function bands(d,w,h,dir){
+ const n=dir?w:h,m=dir?h:w,ls=[]
+ for(let i=0;i<n;i++){let dark=0
+ for(let j=0;j<m;j++){let k=4*(dir?j*w+i:i*w+j);dark+=d[k]+d[k+1]+d[k+2]<632}
+ if(dark>m*.53){let p=ls.at(-1);if(p&&i-p[1]<4)p[1]=i;else ls.push([i,i])}}
+ return ls
+}
+async function scan(src){
+ if(busy)return
+ busy=true;el('msg').textContent='Locating cells…';el('result').hidden=true;el('choose').disabled=el('example').disabled=true
+ try{
+ const img=el('orig');img.src=src;await img.decode()
+ const c=document.createElement('canvas'),ctx=c.getContext('2d',{willReadFrequently:true})
+ const w=img.naturalWidth,h=img.naturalHeight
+ if(w*h>20000000||w>10000||h>10000)throw Error('Crop the table first. This image is too large.')
+ c.width=w;c.height=h;ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0)
+ const d=ctx.getImageData(0,0,w,h).data
+ const X=bands(d,w,h,1),Y=bands(d,w,h,0)
+ if(X.length*Y.length>2500)throw Error("Use a smaller crop with fewer than 2,400 cells.");if(X.length<3||Y.length<3||X.length>27||Y.length>201||Math.min(...X.slice(1).map((e,i)=>e[0]-X[i][1]))<12)throw Error('Crop to one light table with solid dark borders on every cell.')
+ if(!worker){worker=await Tesseract.createWorker('eng',1,{workerPath:workerURL,langPath:'https://offline.invalid/',workerBlobURL:false,cacheMethod:'none',errorHandler:console.warn});await worker.setParameters({tessedit_pageseg_mode:'7'})}
+ rows=[];score=[];total=false
+ const box=document.createElement('canvas')
+ for(let r=1;r<Y.length;r++){
+ let row=[],conf=[]
+ for(let col=1;col<X.length;col++){
+ let x=X[col-1][1]+3,y=Y[r-1][1]+3,cw=X[col][0]-x-2,ch=Y[r][0]-y-2
+ if(ch<8)throw Error('Please crop closer to a single table with clear rows.')
+ const z=Math.min(3,Math.max(1,70/ch));box.width=cw*z+20;box.height=ch*z+20
+ const g=box.getContext('2d');g.fillStyle='white';g.fillRect(0,0,box.width,box.height);g.drawImage(c,x,y,cw,ch,10,10,cw*z,ch*z)
+ const v=await worker.recognize(box);row.push(v.data.text.trim());conf.push(v.data.confidence)
+ }
+ rows.push(row);score.push(conf);el('msg').textContent='Reading row '+r+' of '+(Y.length-1)+'…'
+ }
+ el('msg').textContent='Check the cells, then export.';draw();el('result').hidden=false;el('result').scrollIntoView({block:'nearest'})
+ }catch(err){el('msg').textContent=err.message||String(err)}
+ finally{busy=false;el('choose').disabled=el('example').disabled=false}
+}
+function product(r){let [a,b]=rows[r].slice(-2).map(val);return typeof a==='number'&&typeof b==='number'?Math.round(a*b*1e8)/1e8:''}
+function draw(){
+ let n=rows[0].length;el('count').textContent=rows.length*n+' CELLS  /  '+rows.length+' × '+n
+ el('calc').textContent=total?'Remove total':'Add total';el('tip').textContent='Total multiplies the last two columns when both contain plain numbers. The first row is treated as headers.'
+ let tbl=document.createElement('table')
+ rows.forEach((row,i)=>{let tr=tbl.insertRow();row.forEach((s,j)=>{let e=document.createElement('input');e.value=s;e.setAttribute('aria-label',String.fromCharCode(65+j)+(i+1));e.className=score[i][j]<80||s===''?'warn':''
+ e.oninput=()=>{row[j]=e.value.trim();e.className='';if(total&&i)tr.lastChild.firstChild.value=product(i)}
+ tr.insertCell().append(e)})
+ if(total){let e=document.createElement('input');e.readOnly=true;e.value=i?product(i):'Total';tr.insertCell().append(e)}})
+ el('pane').replaceChildren(tbl)
+}
+el('calc').onclick=()=>{total=!total;draw()}
+el('save').onclick=async()=>{
+ let book=new ExcelJS.Workbook(),sheet=book.addWorksheet('SheetLift',{views:[{state:'frozen',ySplit:1}]})
+ const n=rows[0].length
+ rows.forEach((row,i)=>{let a=row.map(s=>i?val(s):s)
+ if(total){const cell=String.fromCharCode(63+n)+(i+1),other=String.fromCharCode(64+n)+(i+1)
+ a.push(i?{formula:'IF(COUNT('+cell+':'+other+')=2,ROUND('+cell+'*'+other+',8),"")',result:product(i)}:'Total')}
+ sheet.addRow(a)})
+ sheet.columns.forEach(c=>c.width=21);sheet.getRow(1).font={bold:true};sheet.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFF7829'}}
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));link.download='SheetLift.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),15000)
+}
+el('choose').onclick=()=>{el('file').value='';el('file').click()}
+const fromFile=f=>{if(f&&/^image\/(png|jpeg|webp)$/.test(f.type))scan(URL.createObjectURL(f));else el('msg').textContent='Choose a PNG, JPG or WebP image.'}
+el('file').onchange=e=>fromFile(e.target.files[0])
+el('example').onclick=()=>scan('data:image/png;base64,@@sample@@')
+el('drop').ondragover=e=>e.preventDefault();el('drop').ondrop=e=>{e.preventDefault();fromFile(e.dataTransfer.files[0])}
+</script></html>
